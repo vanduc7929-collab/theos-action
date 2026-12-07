@@ -20,14 +20,13 @@ jobs:
           make clean
           make package FINALPACKAGE=1
 
-      - name: Extract dylib from deb
+      - name: Extract dylib directly from Theos
         run: |
           mkdir -p out
-          dpkg-deb -x packages/*.deb out
-          find out -name "*.dylib" -exec cp {} . \;
+          find .theos -name "*.dylib" -exec cp {} out/ \;
 
       - name: Upload dylib artifact
         uses: actions/upload-artifact@v4
         with:
           name: vhunlock-dylib
-          path: "*.dylib"
+          path: out/*.dylib
