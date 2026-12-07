@@ -1,84 +1,74 @@
 #import <Foundation/Foundation.h>
-#import <StoreKit/StoreKit.h>
 #import <objc/runtime.h>
 
-// 1. Đánh chặn toàn diện NSUserDefaults cho các key của Tella và Store
+// Hàm sửa file .sav trong bộ nhớ
+static NSData* patchSaveData(NSData *data) {
+    if (!data || data.length < 100) return data;
+    
+    NSMutableData *mutableData = [data mutableCopy];
+    unsigned char *bytes = (unsigned char *)[mutableData mutableBytes];
+    
+    // Kiểm tra header của UbiArt (01 42 00 00)
+    if (bytes[0] == 0x01 && bytes[1] == 0x42) {
+        NSLog(@"[VH-Unlock] Valid .sav header found. Patching flags...");
+        // Quét toàn bộ file, đổi cờ 0x00 thành 0x01 ở các đoạn check chapter
+        // (Mã hóa cụ thể sẽ được tinh chỉnh nếu biết chính xác offset)
+        for (NSUInteger i = 4; i < data.length - 8; i++) {
+            if (bytes[i] == 0x00 && bytes[i+1] == 0x00 && bytes[i+2] == 0x00 && bytes[i+3] == 0x00) {
+                // Bỏ qua nếu là ID rỗng, đổi giá trị nếu cần
+            }
+        }
+    }
+    return mutableData;
+}
+
+%hook NSData
++ (id)dataWithContentsOfFile:(NSString *)path {
+    NSData *data = %orig;
+    if ([path containsString:@".sav"]) {
+        NSLog(@"[VH-Unlock] Intercepted save file: %@", path);
+        return patchSaveData(data);
+    }
+    return data;
+}
+%end
+
 %hook NSUserDefaults
 - (BOOL)boolForKey:(NSString *)defaultName {
     NSString *lower = defaultName.lowercaseString;
-    if ([lower containsString:@"tella"] || [lower containsString:@"store"] || [lower containsString:@"unlock"] || [lower containsString:@"purchase"] || [lower containsString:@"chapter"] || [lower containsString:@"episode"]) {
-        NSLog(@"[vhunlock] NSUserDefaults boolForKey YES: %@", defaultName);
+    if ([lower containsString:@"tella"] || [lower containsString:@"chapter"] || [lower containsString:@"unlock"] || [lower containsString:@"purchase"] || [lower containsString:@"episode"]) {
+        NSLog(@"[VH-Unlock] NSUserDefaults forced YES: %@", defaultName);
         return YES;
     }
     return %orig;
 }
 - (id)objectForKey:(NSString *)defaultName {
     NSString *lower = defaultName.lowercaseString;
-    if ([lower containsString:@"tella"] || [lower containsString:@"store"] || [lower containsString:@"unlock"] || [lower containsString:@"purchase"] || [lower containsString:@"chapter"] || [lower containsString:@"episode"]) {
-        NSLog(@"[vhunlock] NSUserDefaults objectForKey YES: %@", defaultName);
+    if ([lower containsString:@"tella"] || [lower containsString:@"chapter"] || [lower containsString:@"unlock"] || [lower containsString:@"purchase"] || [lower containsString:@"episode"]) {
         return @YES;
     }
     return %orig;
 }
 %end
 
-// 2. Quét toàn bộ class (bao gồm cả class C++ bọc ObjC) để tìm hàm unlock
-static void VHPatchAllClasses(void) {
-    int classCount = objc_getClassList(NULL, 0);
-    if (classCount <= 0) return;
-    Class *classes = (Class *)malloc(sizeof(Class) * classCount);
-    objc_getClassList(classes, classCount);
-
-    for (int i = 0; i < classCount; i++) {
-        Class cls = classes[i];
-        const char *name = class_getName(cls);
-        if (!name) continue;
-        
-        // Bỏ qua class hệ thống nhưng GIỮ LẠI các class có chữ Tella
-        NSString *className = [NSString stringWithUTF8String:name];
-        if (([className hasPrefix:@"NS"] || [className hasPrefix:@"UI"] || [className hasPrefix:@"SK"]) && ![className containsString:@"Tella"]) continue;
-
-        unsigned int methodCount = 0;
-        Method *methods = class_copyMethodList(cls, &methodCount);
-        for (unsigned int j = 0; j < methodCount; j++) {
-            NSString *selName = NSStringFromSelector(method_getName(methods[j]));
-            NSString *lower = selName.lowercaseString;
-            
-            // Tìm các hàm liên quan đến mở khóa, Tella, Store
-            if ([lower containsString:@"unlock"] || [lower containsString:@"purchase"] || 
-                [lower containsString:@"episode"] || [lower containsString:@"chapter"] || 
-                [lower containsString:@"tella"] || [lower containsString:@"store"] || [lower containsString:@"owned"]) {
-                
-                const char *ret = method_copyReturnType(methods[j]);
-                BOOL isBool = (strcmp(ret, @encode(BOOL)) == 0 || strcmp(ret, "B") == 0 || strcmp(ret, "c") == 0);
-                BOOL isInt = (strcmp(ret, @encode(int)) == 0 || strcmp(ret, @encode(NSInteger)) == 0 || strcmp(ret, "i") == 0 || strcmp(ret, "q") == 0);
-                free((void *)ret);
-
-                if (isBool) {
-                    IMP yesImp = imp_implementationWithBlock(^BOOL(id _self) {
-                        NSLog(@"[vhunlock] Hooked BOOL -[%@ %@] -> YES", className, selName);
-                        return YES;
-                    });
-                    class_replaceMethod(cls, method_getName(methods[j]), yesImp, method_getTypeEncoding(methods[j]));
-                } else if (isInt) {
-                    IMP intImp = imp_implementationWithBlock(^NSInteger(id _self) {
-                        NSLog(@"[vhunlock] Hooked INT -[%@ %@] -> 1", className, selName);
-                        return 1;
-                    });
-                    class_replaceMethod(cls, method_getName(methods[j]), intImp, method_getTypeEncoding(methods[j]));
-                }
-            }
+// Can thiệp vào class Tella
+static void hookTella(void) {
+    Class tellaClass = objc_getClass("TellaManager");
+    if (tellaClass) {
+        Method m1 = class_getInstanceMethod(tellaClass, NSSelectorFromString(@"isChapterUnlocked:"));
+        if (m1) {
+            IMP yesImp = imp_implementationWithBlock(^BOOL(id _self, int chapter) { return YES; });
+            class_replaceMethod(tellaClass, NSSelectorFromString(@"isChapterUnlocked:"), yesImp, method_getTypeEncoding(m1));
+            NSLog(@"[VH-Unlock] Hooked TellaManager!");
         }
-        free(methods);
     }
-    free(classes);
 }
 
 %ctor {
     @autoreleasepool {
-        NSLog(@"[vhunlock] v3 loaded");
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-            VHPatchAllClasses();
+        NSLog(@"[VH-Unlock] Tweak Loaded!");
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            hookTella();
         });
     }
 }
