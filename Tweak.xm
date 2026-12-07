@@ -2,31 +2,27 @@
 #import <StoreKit/StoreKit.h>
 #import <objc/runtime.h>
 
-// 1. Tự động bật mọi cờ mở khóa trong NSUserDefaults
+// 1. Đánh chặn toàn diện NSUserDefaults cho các key của Tella và Store
 %hook NSUserDefaults
 - (BOOL)boolForKey:(NSString *)defaultName {
-    if ([defaultName.lowercaseString containsString:@"unlock"] ||
-        [defaultName.lowercaseString containsString:@"purchase"] ||
-        [defaultName.lowercaseString containsString:@"chapter"] ||
-        [defaultName.lowercaseString containsString:@"episode"] ||
-        [defaultName.lowercaseString containsString:@"multipack"] ||
-        [defaultName.lowercaseString containsString:@"store"]) {
-        NSLog(@"[vhunlock] Forced NSUserDefaults YES for key: %@", defaultName);
+    NSString *lower = defaultName.lowercaseString;
+    if ([lower containsString:@"tella"] || [lower containsString:@"store"] || [lower containsString:@"unlock"] || [lower containsString:@"purchase"] || [lower containsString:@"chapter"] || [lower containsString:@"episode"]) {
+        NSLog(@"[vhunlock] NSUserDefaults boolForKey YES: %@", defaultName);
         return YES;
+    }
+    return %orig;
+}
+- (id)objectForKey:(NSString *)defaultName {
+    NSString *lower = defaultName.lowercaseString;
+    if ([lower containsString:@"tella"] || [lower containsString:@"store"] || [lower containsString:@"unlock"] || [lower containsString:@"purchase"] || [lower containsString:@"chapter"] || [lower containsString:@"episode"]) {
+        NSLog(@"[vhunlock] NSUserDefaults objectForKey YES: %@", defaultName);
+        return @YES;
     }
     return %orig;
 }
 %end
 
-// 2. Chặn màn hình bắt mua hàng (nếu có hiện ra)
-%hook SKStoreProductViewController
-- (void)loadProductWithParameters:(NSDictionary *)parameters completionBlock:(void (^)(BOOL, NSError *))block {
-    NSLog(@"[vhunlock] Intercepted SKStoreProductViewController");
-    if (block) block(YES, nil);
-}
-%end
-
-// 3. Quét toàn bộ class của game xem có hàm nào chứa chữ "Unlock" hay "Purchase" không
+// 2. Quét toàn bộ class (bao gồm cả class C++ bọc ObjC) để tìm hàm unlock
 static void VHPatchAllClasses(void) {
     int classCount = objc_getClassList(NULL, 0);
     if (classCount <= 0) return;
@@ -38,8 +34,9 @@ static void VHPatchAllClasses(void) {
         const char *name = class_getName(cls);
         if (!name) continue;
         
-        // Chỉ quét các class của game, bỏ qua class hệ thống
-        if (strncmp(name, "NS", 2) == 0 || strncmp(name, "UI", 2) == 0 || strncmp(name, "SK", 2) == 0) continue;
+        // Bỏ qua class hệ thống nhưng GIỮ LẠI các class có chữ Tella
+        NSString *className = [NSString stringWithUTF8String:name];
+        if (([className hasPrefix:@"NS"] || [className hasPrefix:@"UI"] || [className hasPrefix:@"SK"]) && ![className containsString:@"Tella"]) continue;
 
         unsigned int methodCount = 0;
         Method *methods = class_copyMethodList(cls, &methodCount);
@@ -47,17 +44,28 @@ static void VHPatchAllClasses(void) {
             NSString *selName = NSStringFromSelector(method_getName(methods[j]));
             NSString *lower = selName.lowercaseString;
             
-            if ([lower containsString:@"unlock"] || [lower containsString:@"purchase"] || [lower containsString:@"episode"] || [lower containsString:@"chapter"]) {
+            // Tìm các hàm liên quan đến mở khóa, Tella, Store
+            if ([lower containsString:@"unlock"] || [lower containsString:@"purchase"] || 
+                [lower containsString:@"episode"] || [lower containsString:@"chapter"] || 
+                [lower containsString:@"tella"] || [lower containsString:@"store"] || [lower containsString:@"owned"]) {
+                
                 const char *ret = method_copyReturnType(methods[j]);
-                if (strcmp(ret, @encode(BOOL)) == 0 || strcmp(ret, "B") == 0 || strcmp(ret, "c") == 0) {
-                    free((void *)ret);
+                BOOL isBool = (strcmp(ret, @encode(BOOL)) == 0 || strcmp(ret, "B") == 0 || strcmp(ret, "c") == 0);
+                BOOL isInt = (strcmp(ret, @encode(int)) == 0 || strcmp(ret, @encode(NSInteger)) == 0 || strcmp(ret, "i") == 0 || strcmp(ret, "q") == 0);
+                free((void *)ret);
+
+                if (isBool) {
                     IMP yesImp = imp_implementationWithBlock(^BOOL(id _self) {
-                        NSLog(@"[vhunlock] Hooked -[%@ %@] -> YES", NSStringFromClass([_self class]), selName);
+                        NSLog(@"[vhunlock] Hooked BOOL -[%@ %@] -> YES", className, selName);
                         return YES;
                     });
                     class_replaceMethod(cls, method_getName(methods[j]), yesImp, method_getTypeEncoding(methods[j]));
-                } else {
-                    free((void *)ret);
+                } else if (isInt) {
+                    IMP intImp = imp_implementationWithBlock(^NSInteger(id _self) {
+                        NSLog(@"[vhunlock] Hooked INT -[%@ %@] -> 1", className, selName);
+                        return 1;
+                    });
+                    class_replaceMethod(cls, method_getName(methods[j]), intImp, method_getTypeEncoding(methods[j]));
                 }
             }
         }
@@ -68,8 +76,7 @@ static void VHPatchAllClasses(void) {
 
 %ctor {
     @autoreleasepool {
-        NSLog(@"[vhunlock] v2 loaded");
-        // Chờ 2 giây để game load xong save data
+        NSLog(@"[vhunlock] v3 loaded");
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(2.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
             VHPatchAllClasses();
         });
