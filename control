@@ -2,7 +2,7 @@ Package: com.freddy.vhunlock
 Name: VH Unlock
 Version: 1.0.0
 Architecture: iphoneos-arm64
-Description: Light StoreKit/IAP unlock hook for Valiant Hearts
+Description: Unlock tweak for Valiant Hearts
 Maintainer: Freddy
 Author: Freddy
 Section: Tweaks
