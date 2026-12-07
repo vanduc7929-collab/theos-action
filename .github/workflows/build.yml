@@ -1,4 +1,4 @@
-name: Build vhunlock dylib
+name: Build VHUnlock dylib
 
 on:
   push:
@@ -20,13 +20,13 @@ jobs:
           make clean
           make package FINALPACKAGE=1
 
-      - name: Extract dylib directly from Theos
+      - name: Extract dylib
         run: |
           mkdir -p out
           find .theos -name "*.dylib" -exec cp {} out/ \;
 
-      - name: Upload dylib artifact
+      - name: Upload dylib
         uses: actions/upload-artifact@v4
         with:
-          name: vhunlock-dylib
+          name: VHUnlock-dylib
           path: out/*.dylib
