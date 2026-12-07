@@ -1,41 +1,33 @@
-name: CI
+name: Build vhunlock dylib
 
-on: 
+on:
   push:
-  schedule:
-    - cron: '0 9 15 * *'
+    branches: [ main ]
+  workflow_dispatch:
 
 jobs:
-  build-logos:
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-latest, ubuntu-latest, ubuntu-24.04, ubuntu-26.04]
+  build:
+    runs-on: macos-latest
 
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v4
 
-      - uses: actions/checkout@v6
-        with:
-          repository: Randomblock1/FleetsBGone
-          submodules: true
-          path: tweak
+      - name: Setup Theos
+        uses: Randomblock1/theos-action@v1
 
-      # Test the action from the commit being built, not whatever is on main
-      - name: Prepare Theos
-        uses: ./
-
-      - name: Build package
-        working-directory: tweak
+      - name: Build tweak
         run: |
-          rm -f packages/*
+          make clean
           make package FINALPACKAGE=1
 
-      - name: Upload package
-        uses: actions/upload-artifact@v7
-        with:
-          name: "Package built by ${{ matrix.os }}"
-          path: ${{ github.workspace }}/tweak/packages/*.deb
+      - name: Extract dylib from deb
+        run: |
+          mkdir -p out
+          dpkg-deb -x packages/*.deb out
+          find out -name "*.dylib" -exec cp {} . \;
 
-  # TODO: Add a job to build an Orion tweak
+      - name: Upload dylib artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: vhunlock-dylib
+          path: "*.dylib"
