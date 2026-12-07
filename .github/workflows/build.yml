@@ -1,23 +1,37 @@
-Run make clean
-==> Cleaning…
-==> Notice: Build may be slow as Theos isn’t using all available CPU cores on this computer. Consider upgrading GNU Make: https://theos.dev/docs/parallel-building
-> Making all for tweak VHUnlock…
-==> Preprocessing Tweak.xm…
-==> Compiling Tweak.xm (arm64)…
-==> Linking tweak VHUnlock (arm64)…
-ld: warning: -multiply_defined is obsolete
-==> Generating debug symbols for VHUnlock…
-==> Stripping VHUnlock (arm64)…
-==> Preprocessing Tweak.xm…
-==> Compiling Tweak.xm (arm64e)…
-==> Linking tweak VHUnlock (arm64e)…
-ld: warning: -multiply_defined is obsolete
-==> Generating debug symbols for VHUnlock…
-==> Stripping VHUnlock (arm64e)…
-==> Merging tweak VHUnlock…
-==> Signing VHUnlock…
-> Making stage for tweak VHUnlock…
-==> Error: You are missing a filter property list. Make sure it’s named "VHUnlock.plist" or "Filter.plist". Refer to http://iphonedevwiki.net/index.php/Cydia_Substrate#MobileLoader.
-make[1]: *** [internal-tweak-stage_] Error 1
-make: *** [VHUnlock.stage.tweak.variables] Error 2
-Error: Process completed with exit code 2.
+name: Build VHUnlock
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Theos
+        uses: Randomblock1/theos-action@v1
+
+      - name: Create Filter plist
+        run: |
+          echo '{
+              Filter = {
+                  Bundles = (
+                      "com.ubisoft.adventure.valiant-hearts",
+                      "com.ubisoft.valianthearts",
+                      "com.ubisoft.valianthearts.paid"
+                  );
+              };
+          }' > Filter.plist
+
+      - name: Build
+        run: |
+          make clean
+          make package FINALPACKAGE=1
+
+      - name: Upload Dylib
+        uses: actions/upload-artifact@v4
+        with:
+          name: VHUnlock-dylib
+          path: .theos/obj/**/*.dylib
