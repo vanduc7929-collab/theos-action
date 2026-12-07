@@ -8,6 +8,6 @@ TWEAK_NAME = vhunlock
 vhunlock_FILES = Tweak.xm
 vhunlock_CFLAGS = -fobjc-arc -O2 -Wall
 vhunlock_FRAMEWORKS = Foundation UIKit StoreKit
-vhunlock_LIBRARIES = substrate
+vhunlock_LIBRARIES = ellekit
 
 include $(THEOS_MAKE_PATH)/tweak.mk
