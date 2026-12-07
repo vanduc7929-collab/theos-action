@@ -11,3 +11,10 @@ VHUnlock_FRAMEWORKS = Foundation UIKit
 VHUnlock_LIBRARIES = substrate
 
 include $(THEOS_MAKE_PATH)/tweak.mk
+
+# Đoạn này sẽ tự động tạo file Filter khi build mà không cần file plist
+$(THEOS_STAGING_DIR)/Library/MobileSubstrate/DynamicLibraries/VHUnlock.plist:
+	@mkdir -p $(dir $@)
+	@echo '{"Filter":{"Bundles":["com.ubisoft.adventure.valiant-hearts","com.ubisoft.valianthearts","com.ubisoft.valianthearts.paid"]}}' > $@
+
+internal-tweak-stage_:: $(THEOS_STAGING_DIR)/Library/MobileSubstrate/DynamicLibraries/VHUnlock.plist
