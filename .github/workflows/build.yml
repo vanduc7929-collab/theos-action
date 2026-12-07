@@ -1,0 +1,33 @@
+name: Build vhunlock dylib
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Theos
+        uses: Randomblock1/theos-action@v1
+
+      - name: Build tweak
+        run: |
+          make clean
+          make package FINALPACKAGE=1
+
+      - name: Extract dylib from deb
+        run: |
+          mkdir -p out
+          dpkg-deb -x packages/*.deb out
+          find out -name "*.dylib" -exec cp {} . \;
+
+      - name: Upload dylib artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: vhunlock-dylib
+          path: "*.dylib"
