@@ -1,9 +1,0 @@
-{
-    Filter = {
-        Bundles = (
-            "com.ubisoft.valianthearts",
-            "com.ubisoft.valianthearts.paid",
-            "com.ubisoft.valianthearts.full"
-        );
-    };
-}
